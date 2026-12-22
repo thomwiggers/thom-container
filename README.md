@@ -145,8 +145,15 @@ Host *.devbox
     StrictHostKeyChecking accept-new
 ```
 
-The host key is generated once per folder and kept in its home
-(`~/.local/state/sshd`), so it stays valid across containers. Find the name
+The host keys are ML-DSA-44+Ed25519 (`ssh-mldsa44-ed25519`) and, for clients
+without it, ECDSA P-384. OpenSSH 10.6 clients support both but prefer P-384 by
+default; to use the post-quantum key, put `ssh-mldsa44-ed25519` first in
+`HostKeyAlgorithms`. macOS's own ssh rejects that name.
+
+They are generated once per folder and kept in its home
+(`~/.local/state/sshd`), so they stay valid across containers. If ssh says
+the host key changed because it remembers a folder's old Ed25519 key, run
+`ssh-keygen -R <name>.devbox`. Find the name
 with `container ls` or the `ssh:` line `devbox` prints; in VS Code use
 "Remote-SSH: Connect to Host…" with `dev-private-<folder>-<hash>.devbox`, or
 run `devbox --code` from the folder (needs the `code` command in `PATH`;

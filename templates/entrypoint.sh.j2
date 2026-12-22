@@ -207,24 +207,39 @@ ssh_sessions() {
     pgrep -f "sshd: $user_name(@| \\[)" >/dev/null
 }
 
+# Install the host key $1 in /etc/ssh, generating it first if it doesn't exist.
+# The other arguments are ssh-keygen's. sshd skips a key that is missing.
+host_key() {
+    local key=$1
+    shift
+    if [ ! -s "$key" ] || [ ! -s "$key.pub" ]; then
+        rm -f "$key" "$key.pub"
+        # Not the ssh-keygen in PATH: the home's Nix profile may have an older
+        # one than the image's sshd.
+        if ! /usr/bin/ssh-keygen -q "$@" -N '' -C devbox -f "$key"; then
+            log "warning: could not generate $key"
+            return 0
+        fi
+    fi
+    install -m 0600 "$key" "$key.pub" /etc/ssh/
+    chmod 0644 "/etc/ssh/${key##*/}.pub"
+}
+
 # sshd, for Remote-SSH from the Mac. Arguments: a setpriv prefix, if any.
 start_sshd() {
-    local keys=$home_dir/{{ container.sshd_keys }} key=/etc/ssh/ssh_host_ed25519_key
+    local keys=$home_dir/{{ container.sshd_keys }}
     local -a launch=()
     [ $# -eq 0 ] || launch=(setpriv "$@")
 
-    # The host key persists in the home so the Mac's known_hosts stays valid.
+    # The host keys persist in the home so the Mac's known_hosts stays valid.
     # Its directories as the user: made by root, they would keep the user
     # stage from seeding the rest of ~/.local into a new home.
     setpriv --reuid="$user_uid" --regid="$user_gid" --init-groups mkdir -p "$keys" || true
     mkdir -p "$keys" /run/sshd
-    if [ ! -s "$keys/ssh_host_ed25519_key" ]; then
-        rm -f "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub"
-        ssh-keygen -q -t ed25519 -N '' -C "devbox" -f "$keys/ssh_host_ed25519_key"
-        chown -R "$user_uid:$user_gid" "$keys" 2>/dev/null || true
-    fi
-    install -m 0600 "$keys/ssh_host_ed25519_key" "$key"
-    install -m 0644 "$keys/ssh_host_ed25519_key.pub" "$key.pub"
+{% for key in container.sshd_host_keys %}
+    host_key "$keys/ssh_host_{{ key.name }}_key" {{ key.keygen }}
+{% endfor %}
+    chown -R "$user_uid:$user_gid" "$keys" 2>/dev/null || true
 
     # sshd starts sessions with a bare environment; pass what the image's
     # ENV and the launcher set. (Only the first SetEnv line counts, so write

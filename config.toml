@@ -66,9 +66,17 @@ host_known_hosts = "/run/host-ssh/known_hosts"
 # ~/.config/gh holds the GitHub token the entrypoint logs in with; keep it
 # in memory rather than in the persisted home.
 ephemeral = [".ssh/sockets", ".config/gh"]
-# sshd's host key, relative to home. Persisted so the key (and the Mac's
-# known_hosts entry for <name>.<host.dns_domain>) survives new containers.
+# sshd's host keys, relative to home. Persisted so the keys (and the Mac's
+# known_hosts entries for <name>.<host.dns_domain>) survive new containers.
 sshd_keys = ".local/state/sshd"
+# The host keys: ssh_host_<name>_key and the ssh-keygen options that make it.
+# ML-DSA-44+Ed25519, with P-384 for clients without ssh-mldsa44-ed25519 (macOS's
+# own OpenSSH 10.5 only has the experimental @openssh.com name). No plain
+# Ed25519: the dotfiles' ssh config refuses it.
+sshd_host_keys = [
+    { name = "mldsa44_ed25519", keygen = "-t mldsa44-ed25519" },
+    { name = "ecdsa", keygen = "-t ecdsa -b 384" },
+]
 
 [claude]
 # Claude Code's per-project state, relative to home.
