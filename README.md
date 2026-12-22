@@ -94,7 +94,8 @@ name on the first line) in it or any parent. Precedence: `-p`,
 - **On every start** the entrypoint pulls the dotfiles and runs
   `home-manager switch` (without substituters when the pull fails). When the
   image has changed, the Nix profile links in the home are first replaced by
-  the image's.
+  the image's. Dotfiles whose links dangle are pointed at the image's copies
+  before the switch, so they work even if it fails.
 - **Hostname** is `devbox-<folder>`. `container run` has no `--hostname`, so
   the launcher adds `CAP_SYS_ADMIN` and the entrypoint sets it, then drops
   the capability before starting the shell.
