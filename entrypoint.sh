@@ -24,6 +24,10 @@ nix_marker=.thom-container-nix
 state_vol=/run/devbox-state
 old_home=/run/devbox-old-home
 
+# For the entrypoint's own nix calls: the usual setting is in
+# ~/.config/nix/nix.conf, which the dotfiles manage and may have broken.
+nix_config='extra-experimental-features = nix-command flakes'
+
 log() { echo "entrypoint: $*" >&2; }
 
 # After the switch: the persisted home links into the persisted /nix, and
@@ -32,7 +36,7 @@ log() { echo "entrypoint: $*" >&2; }
 check_nix() {
     local profile
     profile=$(readlink -f "$home_dir/.nix-profile" 2>/dev/null || true)
-    if [ ! -e "$profile" ] || ! nix store ping >/dev/null 2>&1; then
+    if [ ! -e "$profile" ] || ! NIX_CONFIG=$nix_config nix store ping >/dev/null 2>&1; then
         log "warning: the Nix store or ~/.nix-profile looks broken; if rerunning"
         log "  'hm-update' doesn't fix it, exit and run 'devbox --reset' on"
         log "  the host (wipes this profile's home and Nix stores)"
@@ -98,6 +102,26 @@ mount_ephemeral() {
     done
 }
 
+# Home Manager's links in the persisted home (~/.zshrc, nix.conf, ...) point
+# into the store, and dangle once a new image has started it over. The
+# switch would replace them, but it can fail (offline, say). So first point
+# the dangling ones where the image's home does. Checked on every start, not
+# just when the store changed, to repair homes left broken before.
+relink_home() {
+    local p n=0
+    while IFS= read -r -d '' p; do
+        if [ -L "$home_dir/$p" ] && [ ! -e "$home_dir/$p" ] \
+            && [[ $(readlink "$home_dir/$p") == /nix/store/*-home-manager-files/* ]]; then
+            if ln -sfn "$(readlink "$home_seed/$p")" "$home_dir/$p"; then
+                n=$((n + 1))
+            else
+                log "warning: could not relink ~/$p"
+            fi
+        fi
+    done < <(find "$home_seed" -type l -lname '/nix/store/*-home-manager-files/*' -printf '%P\0')
+    [ "$n" = 0 ] || log "pointed $n dangling dotfiles at the image's"
+}
+
 # With --offline, neither nix nor home-manager contacts the substituters.
 # home-manager has no --offline of its own; --no-substitute is its nearest.
 switch_home() {
@@ -106,7 +130,7 @@ switch_home() {
         nix_args=(--offline)
         hm_args=(--no-substitute)
     fi
-    nix run "${nix_args[@]}" "$dotfiles_dir#home-manager" -- switch \
+    NIX_CONFIG=$nix_config nix run "${nix_args[@]}" "$dotfiles_dir#home-manager" -- switch \
         --flake "$dotfiles_dir#thom@linux-arm" -b hm-bak "${hm_args[@]}" </dev/null
 }
 
@@ -289,8 +313,7 @@ user_stage() {
     home_id=$(cat "$home_dir/$nix_marker" 2>/dev/null || echo none)
     if [ "$nix_id" != "$home_id" ]; then
         # Different /nix: the profile links in the persisted home point at
-        # store paths that may no longer exist. Take the image's links; the
-        # switch below relinks the rest.
+        # store paths that may no longer exist. Take the image's links.
         log "Nix store changed ($home_id -> $nix_id); refreshing Nix profiles"
         local p
         for p in ".nix-profile" ".nix-defexpr" ".local/state/nix" ".local/state/home-manager" ; do
@@ -302,6 +325,7 @@ user_stage() {
         done
         echo "$nix_id" > "$home_dir/$nix_marker"
     fi
+    relink_home
 
     # Which devbox profile this home belongs to, for prompts and scripts.
     export THOM_CONTAINER_PROFILE=${THOM_CONTAINER_PROFILE:-unknown}

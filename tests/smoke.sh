@@ -371,6 +371,29 @@ check "rebuilt image, same store" "$out" "DONE" "!refreshing Nix profiles"
 [[ $(readlink "$ep/home/.nix-profile") == /nix/store/old-profile ]] \
     && pass "profile link kept" || fail "profile link kept" "$(readlink "$ep/home/.nix-profile")"
 
+# Dangling Home Manager links are pointed at the image's before the switch,
+# also without a store change (homes broken by an earlier version). Working
+# links, other links and real files stay.
+hm_old=/nix/store/old-home-manager-files hm_new=/nix/store/new-home-manager-files
+mkdir -p "$ep/seed/.config/nix" "$ep/home/.config/nix"
+for f in .config/nix/nix.conf .works .other .edited; do
+    ln -s "$hm_new/$f" "$ep/seed/$f"
+done
+ln -s "$hm_old/.config/nix/nix.conf" "$ep/home/.config/nix/nix.conf"
+ln -s "$ep/seed/file" "$ep/home/.works"
+ln -s /elsewhere/other "$ep/home/.other"
+echo mine >"$ep/home/.edited"
+stub nix 'echo "nix $* conf=$(readlink '"$ep/home/.config/nix/nix.conf"') NIX_CONFIG=$NIX_CONFIG"; exit 1'
+out=$(entry)
+check "dangling dotfiles relinked before a failing switch" "$out" \
+    "pointed 1 dangling dotfiles" "conf=$hm_new/.config/nix/nix.conf" \
+    "NIX_CONFIG=extra-experimental-features = nix-command flakes" \
+    "home-manager switch failed" "DONE" "!refreshing Nix profiles"
+[[ $(readlink "$ep/home/.works") == "$ep/seed/file" && $(readlink "$ep/home/.other") == /elsewhere/other \
+    && ! -L $ep/home/.edited && $(cat "$ep/home/.edited") == mine ]] \
+    && pass "other links and files kept" || fail "other links and files kept" "$(ls -la "$ep/home")"
+stub nix 'echo "nix $*"'
+
 # Different /nix with a stale profile link in the persisted home; offline.
 echo nix2 >"$ep/seed/.thom-container-nix"
 ln -s /nix/store/new-profile "$ep/seed/.nix-profile"

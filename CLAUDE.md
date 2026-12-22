@@ -34,6 +34,10 @@ runtime or the entrypoint's root stage; the image only builds in CI
 - The image's `/nix` holds the store; home only has links into it. On an
   image change the entrypoint swaps `container.nix_state` for the image's
   copies, or `nix` itself would be a dangling `~/.nix-profile/bin` link.
+- The dotfiles manage `~/.config/nix/nix.conf`, so it dangles too after an
+  image change, and without it `nix run` has no flakes. The entrypoint
+  relinks dangling dotfiles from the seed before the switch, and sets
+  `NIX_CONFIG` for its own nix calls.
 - Each (profile, folder) has one state volume holding its home and its
   /nix overlay; nothing is shared between folders. The entrypoint binds the
   home from it in the root stage, so a runtime mount nested in the home is
