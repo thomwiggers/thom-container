@@ -24,7 +24,6 @@ RUN apt-get update \
       less \
       locales \
       ncurses-term \
-      openssh-client \
       procps \
       rsync \
       sudo \
@@ -44,6 +43,20 @@ ENV LANG=en_US.UTF-8 \
 # convention so tools (e.g. the dotfiles' Claude sandbox settings) can tell
 # they run in a container.
 ENV container=apple
+
+# OpenSSH from backports: ssh-mldsa44-ed25519 keys need 10.5, trixie has 10.0.
+# The ssh-keygen call fails the build if that ever stops being true.
+RUN printf '%s\n' \
+      'Types: deb' \
+      'URIs: http://deb.debian.org/debian' \
+      'Suites: trixie-backports' \
+      'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+      > /etc/apt/sources.list.d/backports.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -t trixie-backports openssh-client \
+ && rm -rf /var/lib/apt/lists/* \
+ && ssh-keygen -q -t mldsa44-ed25519 -N '' -f /tmp/key && rm /tmp/key /tmp/key.pub
 
 # Also trust the host's known_hosts, which devbox mounts read-only. ssh keeps
 # adding new hosts to the container's own ~/.ssh/known_hosts.
@@ -102,18 +115,19 @@ RUN groupadd --non-unique --gid 20 thom \
 # sshd for VS Code Remote-SSH and the like, reached as <name>.<dns_domain>
 # from the Mac.
 # - No host keys in the image (Debian's postinst generates some, and the image
-#   is public); the entrypoint installs one that persists in the home.
+#   is public); the entrypoint installs ones that persist in the home.
 # - Public keys of the forwarded agent are authorized by the entrypoint, in
 #   a tmpfs file so no stale keys survive the container.
 # - PAM is off, which makes sshd refuse accounts whose password field starts
 #   with "!" (useradd's default); "*" is unusable as a password but not locked.
 # - sshd gives sessions a bare environment; the entrypoint writes SetEnv.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-server \
+ && apt-get install -y --no-install-recommends -t trixie-backports openssh-server \
  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
  && usermod -p '*' thom \
  && printf '%s\n' \
-      'HostKey /etc/ssh/ssh_host_ed25519_key' \
+      'HostKey /etc/ssh/ssh_host_mldsa44_ed25519_key' \
+      'HostKey /etc/ssh/ssh_host_ecdsa_key' \
       'AuthorizedKeysFile /run/user/501/authorized_keys' \
       'AllowUsers thom' \
       'PermitRootLogin no' \
